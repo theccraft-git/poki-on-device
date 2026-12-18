@@ -44501,26 +44501,26 @@
             "value": "这台 iPhone 无法使用 Apple 智能。"
           }
         },
-        "Could not prepare local Chat tools.": {
-          "localizations": {
-            "zh-Hans": {
-              "stringUnit": {
-                "state": "translated",
-                "value": "无法准备本地聊天工具。"
-              }
-            },
-            "zh-Hant": {
-              "stringUnit": {
-                "state": "translated",
-                "value": "無法準備本機聊天工具。"
-              }
-            }
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這部 iPhone 無法使用 Apple Intelligence。"
+          }
+        }
+      }
+    },
+    "Could not prepare local Chat tools.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法准备本地聊天工具。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這部 iPhone 無法使用 Apple Intelligence。"
+            "value": "無法準備本機聊天工具。"
           }
         }
       }
@@ -44581,42 +44581,42 @@
             "value": "本机模型未能完成这条回复。"
           }
         },
-        "The on-device model returned an invalid tool call.": {
-          "localizations": {
-            "zh-Hans": {
-              "stringUnit": {
-                "state": "translated",
-                "value": "本机模型返回了无效的工具调用。"
-              }
-            },
-            "The on-device model returned an invalid response.": {
-              "localizations": {
-                "zh-Hans": {
-                  "stringUnit": {
-                    "state": "translated",
-                    "value": "本机模型返回了无效的回复。"
-                  }
-                },
-                "zh-Hant": {
-                  "stringUnit": {
-                    "state": "translated",
-                    "value": "本機模型傳回了無效的回覆。"
-                  }
-                }
-              }
-            },
-            "zh-Hant": {
-              "stringUnit": {
-                "state": "translated",
-                "value": "本機模型傳回了無效的工具呼叫。"
-              }
-            }
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本機模型未能完成這則回覆。"
+          }
+        }
+      }
+    },
+    "The on-device model returned an invalid tool call.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机模型返回了无效的工具调用。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "本機模型未能完成這則回覆。"
+            "value": "本機模型傳回了無效的工具呼叫。"
+          }
+        }
+      }
+    },
+    "The on-device model returned an invalid response.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机模型返回了无效的回复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本機模型傳回了無效的回覆。"
           }
         }
       }
