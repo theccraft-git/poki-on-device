@@ -502,6 +502,7 @@ enum ModelKeys {
     }
 
     static func setSelectedProvider(_ provider: ModelProvider, in storage: PokiStorage = .live) {
+        storage.defaults.removeObject(forKey: "chat.localModel")
         storage.defaults.set(provider.rawValue, forKey: "chat.provider")
         saved += 1
     }

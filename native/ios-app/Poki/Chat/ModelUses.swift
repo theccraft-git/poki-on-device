@@ -5,7 +5,7 @@ import SwiftUI
 
 // What each model is used for, in one place (the owner, 2026-11-20): the Models page has one picker
 // per use (Chat, Voice, Decisions, Senses), each in sections by provider, and every provider has a
-// tick list per use of the models those pickers offer. Local models can only decide and write
+// tick list per use of the models those pickers offer. Local models can chat, decide and write
 // Senses' notes; Senses only ever runs on a local model.
 
 /// What a model can be used for.
@@ -40,8 +40,8 @@ enum ModelUse: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// Local models only decide and write Senses' notes.
-    var local: Bool { self == .decision || self == .senses }
+    /// Local models can chat, decide and write Senses' notes.
+    var local: Bool { self == .chat || self == .decision || self == .senses }
     /// Senses never leaves the phone.
     var accounts: Bool { self != .senses }
 }
@@ -71,7 +71,7 @@ enum ProviderRef: Hashable, Identifiable {
     /// The uses this provider can serve.
     var uses: [ModelUse] {
         switch self {
-        case .local: [.decision, .senses]
+        case .local: [.chat, .decision, .senses]
         // Custom providers cannot decide yet (AccountDecisions.canDecide), so Decisions is not offered.
         case .custom: [.chat, .voice]
         case .account(let provider):
@@ -178,7 +178,11 @@ enum LocalModels {
         if on { ids.insert(model.id) } else { ids.remove(model.id) }
         UserDefaults.standard.set(Array(ids), forKey: offeredKey(use))
         // A use's model is always one its picker offers.
-        if !on, ModelPicks.current(use) == .local(model) { ModelPicks.pick(.off, for: use) }
+        let isSelectedChatModel = use == .chat
+            && UserDefaults.standard.string(forKey: "chat.localModel") == model.id
+        if !on && (isSelectedChatModel || ModelPicks.current(use) == .local(model)) {
+            ModelPicks.pick(.off, for: use)
+        }
         ModelKeys.saved += 1
     }
 
@@ -191,7 +195,7 @@ enum LocalModels {
 
     private static let useWhenReadyKey = "local.useWhenReady"
 
-    /// Downloads the recommended model, to decide and write Senses' notes once it is on the phone.
+    /// Downloads the recommended model for on-device Chat, Decisions and Senses once it is on the phone.
     @MainActor static func downloadRecommended() {
         let model = BacktapeModel.shared
         if model.choice != recommended {
@@ -292,6 +296,10 @@ struct ModelGroup: Identifiable {
 }
 
 enum ModelPicks {
+    static func hasLocalChatSelection(in storage: PokiStorage = .live) -> Bool {
+        storage.defaults.string(forKey: "chat.localModel") != nil
+    }
+
     /// A custom provider's models among the chat's custom ones, named by their own id.
     private static func split(_ choices: [ChatModelChoice], _ custom: CustomProvider, as pick: (String) -> ModelPick) -> [ModelGroup.Item] {
         choices.compactMap { choice in
@@ -351,6 +359,13 @@ enum ModelPicks {
     @MainActor static func current(_ use: ModelUse, storage: PokiStorage = .live) -> ModelPick {
         switch use {
         case .chat:
+            if let selected = storage.defaults.string(forKey: "chat.localModel") {
+                if selected == LocalModel.apple.id { return .local(.apple) }
+                if selected.hasPrefix("downloaded.") {
+                    return .local(.downloaded(String(selected.dropFirst("downloaded.".count))))
+                }
+                return .off
+            }
             return ModelKeys.hasUsableKey(in: storage) ? .account(ModelKeys.selectedProvider(in: storage), ModelKeys.selectedModel(in: storage)) : .off
         case .voice:
             if ModelAccounts.chatGPTVoiceStatus(storage: storage) == .active {
@@ -375,6 +390,14 @@ enum ModelPicks {
     /// Makes `pick` the model of `use`.
     @MainActor static func pick(_ pick: ModelPick, for use: ModelUse, storage: PokiStorage = .live) {
         switch (use, pick) {
+        case (.chat, .local(let model)):
+            storage.defaults.set(model.id, forKey: "chat.localModel")
+            ModelKeys.saved += 1
+            return
+        case (.chat, .off):
+            storage.defaults.removeObject(forKey: "chat.localModel")
+            ModelKeys.saved += 1
+            return
         case (.chat, .account(let provider, let id)):
             ModelKeys.choose(provider, model: id, in: storage)
             return

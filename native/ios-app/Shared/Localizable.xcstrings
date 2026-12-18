@@ -6997,36 +6997,36 @@
         }
       }
     },
-    "Apple Intelligence is still getting ready on this iPhone. Until then, a downloaded model can make decisions and write Senses’ notes on the phone.": {
+    "Apple Intelligence is still getting ready on this iPhone. Until then, a downloaded model can run Chat, decisions and Senses on the phone.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这台 iPhone 上的 Apple 智能仍在准备中。在此之前，下载的模型可以在手机上做决定并撰写感知的记录。"
+            "value": "这台 iPhone 上的 Apple 智能仍在准备中。在此之前，下载的模型可以在手机上运行聊天、决定和感知。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這部 iPhone 上的 Apple Intelligence 仍在準備中。在此之前，下載的模型可以在手機上做決定並撰寫感知的紀錄。"
+            "value": "這部 iPhone 上的 Apple Intelligence 仍在準備中。在此之前，下載的模型可以在手機上執行聊天、決定和感知。"
           }
         }
       }
     },
-    "Apple Intelligence is turned off on this iPhone. Turn it on in Settings, or download a model to make decisions and write Senses’ notes on the phone.": {
+    "Apple Intelligence is turned off on this iPhone. Turn it on in Settings, or download a model for on-device Chat, decisions and Senses.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这台 iPhone 已关闭 Apple 智能。请在设置中打开，或下载一个模型，在手机上做决定并撰写感知的记录。"
+            "value": "这台 iPhone 已关闭 Apple 智能。请在设置中打开，或下载一个模型，在本机运行聊天、决定和感知。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這部 iPhone 已關閉 Apple Intelligence。請在設定中開啟，或下載一個模型，在手機上做決定並撰寫感知的紀錄。"
+            "value": "這部 iPhone 已關閉 Apple Intelligence。請在設定中開啟，或下載一個模型，在本機執行聊天、決定和感知。"
           }
         }
       }
@@ -10631,19 +10631,19 @@
         }
       }
     },
-    "Choose it under Decisions or Senses on the Models page.": {
+    "Choose it under Chat, Decisions or Senses on the Models page.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "可在模型页面的决定或感知中选择它。"
+            "value": "可在模型页面的聊天、决定或感知中选择它。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "可在模型頁面的決定或感知中選擇它。"
+            "value": "可在模型頁面的聊天、決定或感知中選擇它。"
           }
         }
       }
@@ -21959,18 +21959,18 @@
         }
       }
     },
-    "Local models can be used for decisions and for Senses, which reads the screen and checks privacy on this iPhone.": {
+    "Local models can be used for Chat, decisions and for Senses, which reads the screen and checks privacy on this iPhone.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本地模型可用于决定和感知。感知在这台 iPhone 上读取屏幕并检查隐私。"
+            "value": "本地模型可用于聊天、决定和感知。感知在这台 iPhone 上读取屏幕并检查隐私。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "本機模型可用於決定和感知。感知在這部 iPhone 上讀取螢幕並檢查隱私。"
+            "value": "本機模型可用於聊天、決定和感知。感知在這部 iPhone 上讀取螢幕並檢查隱私。"
           }
         }
       }
@@ -44493,6 +44493,198 @@
         }
       }
     },
+    "Apple Intelligence is unavailable on this iPhone.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPhone 无法使用 Apple 智能。"
+          }
+        },
+        "Could not prepare local Chat tools.": {
+          "localizations": {
+            "zh-Hans": {
+              "stringUnit": {
+                "state": "translated",
+                "value": "无法准备本地聊天工具。"
+              }
+            },
+            "zh-Hant": {
+              "stringUnit": {
+                "state": "translated",
+                "value": "無法準備本機聊天工具。"
+              }
+            }
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這部 iPhone 無法使用 Apple Intelligence。"
+          }
+        }
+      }
+    },
+    "A local tool call had invalid arguments.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地工具调用的参数无效。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本機工具呼叫的參數無效。"
+          }
+        }
+      }
+    },
+    "Downloaded local models are unavailable in this build.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本无法使用下载的本地模型。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本無法使用下載的本機模型。"
+          }
+        }
+      }
+    },
+    "Download a supported local model under Settings › Models before using on-device Chat.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用本机聊天前，请前往“设置”>“模型”下载受支持的本地模型。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用本機聊天前，請前往「設定」>「模型」下載支援的本機模型。"
+          }
+        }
+      }
+    },
+    "The on-device model could not finish this reply.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机模型未能完成这条回复。"
+          }
+        },
+        "The on-device model returned an invalid tool call.": {
+          "localizations": {
+            "zh-Hans": {
+              "stringUnit": {
+                "state": "translated",
+                "value": "本机模型返回了无效的工具调用。"
+              }
+            },
+            "The on-device model returned an invalid response.": {
+              "localizations": {
+                "zh-Hans": {
+                  "stringUnit": {
+                    "state": "translated",
+                    "value": "本机模型返回了无效的回复。"
+                  }
+                },
+                "zh-Hant": {
+                  "stringUnit": {
+                    "state": "translated",
+                    "value": "本機模型傳回了無效的回覆。"
+                  }
+                }
+              }
+            },
+            "zh-Hant": {
+              "stringUnit": {
+                "state": "translated",
+                "value": "本機模型傳回了無效的工具呼叫。"
+              }
+            }
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本機模型未能完成這則回覆。"
+          }
+        }
+      }
+    },
+    "The on-device model returned no reply. Try a shorter request.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机模型没有返回回复。请尝试缩短请求。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本機模型沒有傳回回覆。請嘗試縮短請求。"
+          }
+        }
+      }
+    },
+    "The on-device model was stopped. Try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机模型已停止。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本機模型已停止。請再試一次。"
+          }
+        }
+      }
+    },
+    "The selected on-device model is unavailable. Open Settings, then Models.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选的本机模型不可用。请打开“设置”，然后进入“模型”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所選的本機模型無法使用。請開啟「設定」，再前往「模型」。"
+          }
+        }
+      }
+    },
+    "The selected on-device model can’t read image attachments. Choose a vision-capable model in Settings › Models.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选的本机模型无法读取图片附件。请在“设置”>“模型”中选择支持视觉的模型。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所選的本機模型無法讀取圖片附件。請在「設定」>「模型」中選擇支援視覺的模型。"
+          }
+        }
+      }
+    },
     "The model declined this request.": {
       "localizations": {
         "zh-Hans": {
@@ -46380,36 +46572,36 @@
         }
       }
     },
-    "This iPhone has no Apple Intelligence. A downloaded model can make decisions and write Senses’ notes instead.": {
+    "This iPhone has no Apple Intelligence. A downloaded model can run Chat, decisions and Senses instead.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这台 iPhone 没有 Apple 智能。下载的模型可以代为做决定并撰写感知的记录。"
+            "value": "这台 iPhone 没有 Apple 智能。下载的模型可以代为运行聊天、决定和感知。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這部 iPhone 沒有 Apple Intelligence。下載的模型可以代為做決定並撰寫感知的紀錄。"
+            "value": "這部 iPhone 沒有 Apple Intelligence。下載的模型可以代為執行聊天、決定和感知。"
           }
         }
       }
     },
-    "This iPhone has no Apple Intelligence. Download a model to make decisions and write Senses’ notes on the phone. It is used for decisions once it is downloaded.": {
+    "This iPhone has no Apple Intelligence. Download a model to run Chat, decisions and Senses on the phone.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这台 iPhone 没有 Apple 智能。下载一个模型，在手机上做决定并撰写感知的记录。下载完成后它会用于决定。"
+            "value": "这台 iPhone 没有 Apple 智能。下载一个模型，即可在手机上运行聊天、决定和感知。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這部 iPhone 沒有 Apple Intelligence。下載一個模型，在手機上做決定並撰寫感知的紀錄。下載完成後它會用於決定。"
+            "value": "這部 iPhone 沒有 Apple Intelligence。下載一個模型，即可在手機上執行聊天、決定和感知。"
           }
         }
       }
@@ -46462,19 +46654,19 @@
         }
       }
     },
-    "This model is on this iPhone and runs here. Choose it under Decisions or Senses on the Models page.": {
+    "This model is on this iPhone and runs here. Choose it under Chat, Decisions or Senses on the Models page.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这个模型在这台 iPhone 上并在本机运行。可在模型页面的决定或感知中选择它。"
+            "value": "这个模型在这台 iPhone 上并在本机运行。可在模型页面的聊天、决定或感知中选择它。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這個模型在這部 iPhone 上並在本機執行。可在模型頁面的決定或感知中選擇它。"
+            "value": "這個模型在這部 iPhone 上並在本機執行。可在模型頁面的聊天、決定或感知中選擇它。"
           }
         }
       }

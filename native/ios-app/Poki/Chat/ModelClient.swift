@@ -1,23 +1,26 @@
 import Foundation
 import PokiCore
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 
 /// A tool call the model asked for: its id, the tool and the arguments as JSON text.
-struct ToolCall {
+struct ToolCall: Equatable, Sendable {
     var id: String
     var name: String
     var arguments: String
 }
 
 /// One answer from the model: what it said, the tools it called and why it stopped.
-struct ModelTurn {
-    enum Ending { case tools, done, again, refused, cutOff }
+struct ModelTurn: Sendable {
+    enum Ending: Sendable { case tools, done, again, refused, cutOff }
     var texts: [String]
     var calls: [ToolCall]
     var ending: Ending
 }
 
-/// One provider's conversation. Each client keeps the history in its own API's form, append-only: what
-/// the model sent goes back unchanged.
+/// One provider's conversation. Clients keep the history in their model's form; on-device clients
+/// prune old turns before inference to bound memory.
 @MainActor
 protocol ModelClient: AnyObject {
     /// Where this conversation runs, so the chat starts a new one when the owner picks another model.
@@ -33,6 +36,228 @@ protocol ModelClient: AnyObject {
 struct ModelFailure: LocalizedError {
     var errorDescription: String?
 }
+
+struct OnDeviceChatMessage: Equatable, Sendable {
+    enum Role: String, Sendable { case user, assistant, tool }
+
+    var role: Role
+    var content: String
+    var toolCallID: String?
+    var toolName: String?
+    var toolCalls: [ToolCall]
+
+    init(role: Role, content: String, toolCallID: String? = nil, toolName: String? = nil, toolCalls: [ToolCall] = []) {
+        self.role = role
+        self.content = content
+        self.toolCallID = toolCallID
+        self.toolName = toolName
+        self.toolCalls = toolCalls
+    }
+}
+
+struct OnDeviceChatContext: Equatable {
+    let instructions: String
+    let messages: [OnDeviceChatMessage]
+
+    static func pruned(_ messages: [OnDeviceChatMessage], instructions: String, assistantTurns: Int = 3,
+                       maxToolResultCharacters: Int = 2400) -> Self {
+        let latestUser = messages.lastIndex { $0.role == .user }
+        let assistantIndices = messages.indices
+            .filter { messages[$0].role == .assistant }
+            .suffix(max(1, assistantTurns))
+        let retainedCallIDs = Set(assistantIndices.flatMap { messages[$0].toolCalls.map(\.id) })
+        let retainedIndices = Set(assistantIndices).union(latestUser.map { [$0] } ?? [])
+        let selected = messages.enumerated().compactMap { index, message -> OnDeviceChatMessage? in
+            let keep = retainedIndices.contains(index)
+                || message.role == .tool && message.toolCallID.map(retainedCallIDs.contains) == true
+            guard keep else { return nil }
+            guard message.role == .tool, message.content.count > maxToolResultCharacters else { return message }
+            let headCount = maxToolResultCharacters * 2 / 3
+            let tailCount = maxToolResultCharacters - headCount
+            return OnDeviceChatMessage(
+                role: message.role,
+                content: "\(message.content.prefix(headCount))\n[Older screen details omitted to limit on-device context.]\n\(message.content.suffix(tailCount))",
+                toolCallID: message.toolCallID,
+                toolName: message.toolName
+            )
+        }
+        return Self(instructions: instructions, messages: selected)
+    }
+}
+
+@MainActor
+final class OnDeviceChatClient: ModelClient {
+    let model: LocalModel
+    private var history: [OnDeviceChatMessage] = []
+    private var historyGrants: [String: UInt64] = [:]
+
+    init(model: LocalModel) { self.model = model }
+
+    var signature: String { "local/\(model.id)" }
+
+    func say(_ text: String) {
+        history.append(OnDeviceChatMessage(role: .user, content: text))
+    }
+
+    func answer(_ call: ToolCall, _ result: PokiCore.ToolAnswer) {
+        if call.name == "screen_history", !result.isError {
+            historyGrants[call.id] = HistoryCapture.agentQueryRevision
+        }
+        history.append(OnDeviceChatMessage(
+            role: .tool,
+            content: result.text,
+            toolCallID: call.id,
+            toolName: call.name
+        ))
+    }
+
+    func forgetUnansweredQuestion() {
+        if history.last?.role == .user { history.removeLast() }
+    }
+
+    func next(instructions: String, tools: [ToolSpec]) async throws -> ModelTurn {
+        let revision = HistoryCapture.agentQueryRevision
+        history = history.map { message in
+            guard message.role == .tool, message.toolName == "screen_history",
+                  let id = message.toolCallID, let original = historyGrants[id], original != revision else {
+                return message
+            }
+            var safe = message
+            safe.content = PokiCore.screenHistoryRevokedMessage
+            return safe
+        }
+        let context = OnDeviceChatContext.pruned(history, instructions: instructions)
+        history = context.messages
+        let turn = try await BacktapeModel.shared.completeChat(
+            messages: context.messages,
+            instructions: context.instructions,
+            tools: tools,
+            maxTokens: 512
+        )
+        history.append(OnDeviceChatMessage(role: .assistant, content: turn.texts.joined(separator: "\n"), toolCalls: turn.calls))
+        return turn
+    }
+}
+
+#if canImport(FoundationModels)
+@available(iOS 26.0, *)
+@MainActor
+final class AppleIntelligenceChatClient: ModelClient {
+    private var history: [OnDeviceChatMessage] = []
+    private var historyGrants: [String: UInt64] = [:]
+
+    var signature: String { "local/apple" }
+
+    func say(_ text: String) {
+        history.append(OnDeviceChatMessage(role: .user, content: text))
+    }
+
+    func answer(_ call: ToolCall, _ result: PokiCore.ToolAnswer) {
+        if call.name == "screen_history", !result.isError {
+            historyGrants[call.id] = HistoryCapture.agentQueryRevision
+        }
+        history.append(OnDeviceChatMessage(
+            role: .tool,
+            content: result.text,
+            toolCallID: call.id,
+            toolName: call.name
+        ))
+    }
+
+    func forgetUnansweredQuestion() {
+        if history.last?.role == .user { history.removeLast() }
+    }
+
+    func next(instructions: String, tools: [ToolSpec]) async throws -> ModelTurn {
+        let revision = HistoryCapture.agentQueryRevision
+        history = history.map { message in
+            guard message.role == .tool, message.toolName == "screen_history",
+                  let id = message.toolCallID, let original = historyGrants[id], original != revision else {
+                return message
+            }
+            var safe = message
+            safe.content = PokiCore.screenHistoryRevokedMessage
+            return safe
+        }
+        let declarations = tools.map { tool in
+            ["name": tool.name, "description": tool.description, "parameters": tool.schema] as [String: Any]
+        }
+        let declarationData: Data
+        do {
+            declarationData = try JSONSerialization.data(withJSONObject: declarations, options: [.sortedKeys])
+        } catch {
+            throw ModelFailure(errorDescription: AppLocalization.text(LocalizedStringResource("Could not prepare local Chat tools.")))
+        }
+        let toolText = String(decoding: declarationData, as: UTF8.self)
+        let toolInstructions = """
+        You are running entirely on this iPhone. Available tools are described by this JSON: \(toolText)
+        If a tool is needed, return only JSON: {"tool_calls":[{"name":"tool_name","arguments":{}}]}.
+        Otherwise return only JSON: {"text":"your reply"}. Use only declared tools and include valid arguments.
+        """
+        let context = OnDeviceChatContext.pruned(
+            history,
+            instructions: "\(instructions)\n\n\(toolInstructions)",
+            maxToolResultCharacters: 1200
+        )
+        history = context.messages
+        let transcript = context.messages.map { message in
+            let calls = message.toolCalls.map { "\($0.name)(\($0.arguments))" }.joined(separator: "\n")
+            return "\(message.role.rawValue): \(message.content)\(calls.isEmpty ? "" : "\n\(calls)")"
+        }.joined(separator: "\n\n")
+        let session = LanguageModelSession(instructions: context.instructions)
+        let response = try await session.respond(to: transcript)
+        let turn = try Self.parse(response.content)
+        history.append(OnDeviceChatMessage(role: .assistant, content: turn.texts.joined(separator: "\n"), toolCalls: turn.calls))
+        return turn
+    }
+
+    private static func parse(_ response: String) throws -> ModelTurn {
+        guard let data = response.data(using: .utf8) else {
+            let text = response.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else {
+                throw ModelFailure(errorDescription: AppLocalization.text(LocalizedStringResource("The on-device model returned no reply. Try a shorter request.")))
+            }
+            return ModelTurn(texts: [text], calls: [], ending: .done)
+        }
+        let parsed: Any
+        do {
+            parsed = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            let text = response.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else {
+                throw ModelFailure(errorDescription: AppLocalization.text(LocalizedStringResource("The on-device model returned no reply. Try a shorter request.")))
+            }
+            return ModelTurn(texts: [text], calls: [], ending: .done)
+        }
+        guard let value = parsed as? [String: Any] else {
+            throw ModelFailure(errorDescription: AppLocalization.text(LocalizedStringResource("The on-device model returned an invalid response.")))
+        }
+        if let rawCalls = value["tool_calls"] {
+            guard let declarations = rawCalls as? [[String: Any]] else {
+                throw ModelFailure(errorDescription: AppLocalization.text(LocalizedStringResource("The on-device model returned an invalid tool call.")))
+            }
+            let calls = try declarations.map { call -> ToolCall in
+                guard let name = call["name"] as? String,
+                      !name.isEmpty,
+                      let arguments = call["arguments"] as? [String: Any] else {
+                    throw ModelFailure(errorDescription: AppLocalization.text(LocalizedStringResource("The on-device model returned an invalid tool call.")))
+                }
+                let data = try JSONSerialization.data(withJSONObject: arguments)
+                return ToolCall(id: UUID().uuidString, name: name, arguments: String(decoding: data, as: UTF8.self))
+            }
+            if !calls.isEmpty { return ModelTurn(texts: [], calls: calls, ending: .tools) }
+        }
+        guard let reply = value["text"] as? String else {
+            throw ModelFailure(errorDescription: AppLocalization.text(LocalizedStringResource("The on-device model returned an invalid response.")))
+        }
+        let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            throw ModelFailure(errorDescription: AppLocalization.text(LocalizedStringResource("The on-device model returned no reply. Try a shorter request.")))
+        }
+        return ModelTurn(texts: [text], calls: [], ending: .done)
+    }
+}
+#endif
 
 func postJSON(_ url: URL, headers: [String: String], body: [String: Any], key: String, provider: String) async throws -> (Int, [String: Any]?, Data) {
     var request = URLRequest(url: url, timeoutInterval: 120)

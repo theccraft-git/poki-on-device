@@ -10,7 +10,7 @@ final class ModelUsesTests: XCTestCase {
     private let keys = [
         "custom.providers", "chat.customProvider", "chat.provider", "chat.model.custom", "models.enabled.custom",
         "models.enabled.openai", "models.listed.openai", "decisions.offered.openai", "decisions.offered.custom",
-        "senses.model", "local.offered.senses", "local.offered.decision", "quickFixes.choice",
+        "senses.model", "chat.localModel", "local.offered.chat", "local.offered.senses", "local.offered.decision", "quickFixes.choice",
         "quickFixes.account.provider", "quickFixes.account.model",
     ]
 
@@ -57,10 +57,24 @@ final class ModelUsesTests: XCTestCase {
         XCTAssertNotEqual(first.id, second.id)
     }
 
+    func testChatCanSelectAnOnDeviceModelWithoutAnAccountKey() throws {
+        let fixture = try IsolatedTestStorage()
+        defer { XCTAssertNoThrow(try fixture.tearDown()) }
+        let storage = fixture.storage
+        ModelPicks.pick(.local(.downloaded("qwen35")), for: .chat, storage: storage)
+
+        XCTAssertTrue(ModelPicks.hasLocalChatSelection(in: storage))
+        XCTAssertEqual(ModelPicks.current(.chat, storage: storage), .local(.downloaded("qwen35")))
+        XCTAssertFalse(ModelKeys.hasUsableKey(in: storage))
+
+        ModelKeys.choose(.openai, model: "gpt-6.1-terra", in: storage)
+        XCTAssertFalse(ModelPicks.hasLocalChatSelection(in: storage))
+    }
+
     func testSensesOffersOnlyLocalModels() {
         XCTAssertTrue(ModelPicks.groups(.senses).allSatisfy { $0.id == "local" })
         XCTAssertFalse(ProviderRef.account(.openai).uses.contains(.senses))
-        XCTAssertEqual(ProviderRef.local.uses, [.decision, .senses])
+        XCTAssertEqual(ProviderRef.local.uses, [.chat, .decision, .senses])
         SensesLocalModel.set(nil)
         XCTAssertNil(SensesLocalModel.current)
         XCTAssertEqual(ModelPicks.current(.senses), .off)
@@ -102,6 +116,33 @@ final class ModelUsesTests: XCTestCase {
         XCTAssertTrue(AccountDecisions.canDecide(.openai))
         DecisionOffers.set(AccountDecisions.luna, on: false, for: .openai)
         XCTAssertEqual(ModelPicks.current(.decision), .off)
+    }
+
+    func testOnDeviceChatContextKeepsCurrentInstructionAndRecentToolTurns() throws {
+        let history = [
+            OnDeviceChatMessage(role: .user, content: "Old request"),
+            OnDeviceChatMessage(role: .assistant, content: "", toolCalls: [ToolCall(id: "old", name: "look", arguments: "{}")]),
+            OnDeviceChatMessage(role: .tool, content: "old accessibility tree \(String(repeating: "x", count: 3000))",
+                                toolCallID: "old", toolName: "look"),
+            OnDeviceChatMessage(role: .user, content: "Current task"),
+            OnDeviceChatMessage(role: .assistant, content: "", toolCalls: [ToolCall(id: "one", name: "look", arguments: "{}")]),
+            OnDeviceChatMessage(role: .tool, content: "first screen \(String(repeating: "a", count: 3000))",
+                                toolCallID: "one", toolName: "look"),
+            OnDeviceChatMessage(role: .assistant, content: "", toolCalls: [ToolCall(id: "two", name: "look", arguments: "{}")]),
+            OnDeviceChatMessage(role: .tool, content: "second screen", toolCallID: "two", toolName: "look"),
+            OnDeviceChatMessage(role: .assistant, content: "", toolCalls: [ToolCall(id: "three", name: "look", arguments: "{}")]),
+            OnDeviceChatMessage(role: .tool, content: "third screen", toolCallID: "three", toolName: "look"),
+        ]
+
+        let context = OnDeviceChatContext.pruned(history, instructions: "Keep these system instructions.")
+
+        XCTAssertEqual(context.instructions, "Keep these system instructions.")
+        XCTAssertEqual(context.messages.filter { $0.role == .user }.map(\.content), ["Current task"])
+        XCTAssertEqual(context.messages.filter { $0.role == .assistant }.count, 3)
+        XCTAssertFalse(context.messages.contains { $0.toolCallID == "old" })
+        let largeResult = try XCTUnwrap(context.messages.first { $0.toolCallID == "one" })
+        XCTAssertLessThanOrEqual(largeResult.content.count, 2400)
+        XCTAssertTrue(largeResult.content.contains("Older screen details omitted"))
     }
 
     /// Native Settings row with a persisted selection from before custom decisions were retired.

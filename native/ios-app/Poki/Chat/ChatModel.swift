@@ -298,7 +298,7 @@ struct ApprovalNote: Equatable, Codable {
 }
 
 /// The chat: the owner's messages, Poki's answers and the steps it takes, and the model loop that runs
-/// on this iPhone with the owner's own key (ESP-174). Its prompt and tools are the Mac Poki Agent's
+/// on this iPhone through an account provider or an on-device model. Its prompt and tools are the Mac Poki Agent's
 /// (`Harness`): PokiCore's `look` and `do`, with the same approval rules as an agent on a computer, and
 /// the agent's `report_plan` and `finish_task`, which drive the plan bubble.
 @MainActor
@@ -645,6 +645,7 @@ final class ChatModel {
         let message: String
         let runSession: String
         let provider: ModelProvider
+        let providerName: String
         let model: String
         let continuation: String?
         let countedScroll: MessageScroll?
@@ -826,6 +827,55 @@ final class ChatModel {
         waitingForSplitView = false
         if kind == .poki { Haptics.sent() }
         let provider = ModelKeys.selectedProvider
+        if ModelPicks.hasLocalChatSelection() {
+            guard case .local(let localModel) = ModelPicks.current(.chat), localModel.onPhone else {
+                add(.note(.problem(AppLocalization.text(LocalizedStringResource("The selected on-device model is unavailable. Open Settings, then Models.")))))
+                return nil
+            }
+            guard thumbnails.isEmpty, lastImages.isEmpty else {
+                add(.note(.problem(AppLocalization.text(LocalizedStringResource("The selected on-device model can’t read image attachments. Choose a vision-capable model in Settings › Models.")))))
+                return nil
+            }
+            planID = nil; noteID = nil; cardID = nil; modelPlan = nil
+            taskRequestID = you.id
+            taskApp = nil
+            taskApps = TaskApps(); taskRequest = linkedTask ?? text; toolRoute = nil
+            let taskAsks = asks && asking && !inSplitView
+            self.taskAsks = taskAsks
+            secretQuestionRefusals = 0
+            let context = Harness.taskInstructions(for: taskRequest,
+                                                   asking: taskAsks,
+                                                   includeMemoryAttribution: !SkillStore.shared.notes.isEmpty,
+                                                   includeCountedScroll: countedScroll != nil,
+                                                   includeCountedScrollReply: kind == .poki && countedScroll != nil)
+            let instructions = [context.text, restoredContext, continuation].compactMap { $0 }.joined(separator: "\n\n")
+            let freshClient: (any ModelClient)?
+            if localModel == .apple {
+                #if canImport(FoundationModels)
+                if #available(iOS 26.0, *) {
+                    freshClient = AppleIntelligenceChatClient()
+                } else {
+                    freshClient = nil
+                }
+                #else
+                freshClient = nil
+                #endif
+            } else {
+                freshClient = OnDeviceChatClient(model: localModel)
+            }
+            guard let freshClient else {
+                add(.note(.problem(AppLocalization.text(LocalizedStringResource("Apple Intelligence is unavailable on this iPhone.")))))
+                return nil
+            }
+            if client?.signature != freshClient.signature { client = freshClient }
+            guard let client else { return nil }
+            let namedApps: [String] = []
+            return PreparedSend(text: text, you: you, message: message, runSession: sessionID, provider: provider,
+                                providerName: ProviderRef.local.name, model: localModel.name,
+                                continuation: continuation, countedScroll: countedScroll, isRetry: again,
+                                inSplitView: inSplitView, asking: taskAsks, images: [], namedApps: namedApps,
+                                engine: .direct(client, instructions, context.notes))
+        }
         let key = ModelKeys.key(provider)
         let available = provider.signsIn ? ChatGPTAccount.signedIn : key != nil || provider == .custom && ModelKeys.hasUsableKey
         guard provider.wired, available else {
@@ -868,6 +918,7 @@ final class ChatModel {
             }
             guard let client else { return nil }
             return PreparedSend(text: text, you: you, message: message, runSession: runSession, provider: provider, model: model,
+                                providerName: provider.name,
                                 continuation: continuation, countedScroll: countedScroll, isRetry: again,
                                 inSplitView: inSplitView, asking: taskAsks, images: images, namedApps: namedApps,
                                 engine: .direct(client, instructions, context.notes))
@@ -877,6 +928,7 @@ final class ChatModel {
             return nil
         }
         return PreparedSend(text: text, you: you, message: message, runSession: runSession, provider: provider, model: model,
+                            providerName: provider.name,
                             continuation: continuation, countedScroll: countedScroll, isRetry: again,
                             inSplitView: inSplitView, asking: taskAsks, images: images, namedApps: namedApps,
                             engine: .pi(piModel), quickRequest: quickRequest)
@@ -906,7 +958,11 @@ final class ChatModel {
         let localTask = "\(prepared.runSession)#\(token)"
         switch prepared.engine {
         case .direct(let client, let instructions, let notes):
-            let captureTaskID = await began("direct", prepared.provider, prepared.model, task: prepared.text, countedScroll: prepared.countedScroll, isRetry: prepared.isRetry)
+            let directEngine = client.signature.hasPrefix("local/") ? "on-device" : "direct"
+            let directSplitSession = prepared.inSplitView ? splitViewSession : nil
+            let captureTaskID = await began(directEngine, prepared.providerName, prepared.model, task: prepared.text,
+                                            countedScroll: prepared.countedScroll, isRetry: prepared.isRetry,
+                                            splitViewSession: directSplitSession)
             defer { app.chatCaptureTaskEnded(captureTaskID) }
             guard runToken == token, !Task.isCancelled else { app.finishTask(switching: false, localTask: localTask); return }
             offeredMemories = notes
@@ -914,7 +970,13 @@ final class ChatModel {
             awaitingModel = true
             client.say(prepared.message)
             taskResultCardMode = Harness.resultCardMode(for: taskRequest, rendersCards: kind == .poki)
-            let completed = await run(client, instructions: instructions, delivered: prepared.you.id, token: token)
+            let completed = await run(client, instructions: instructions, delivered: prepared.you.id, token: token,
+                                      inSplitView: prepared.inSplitView)
+            if let directSplitSession {
+                await app.finishSplitViewTask(localSession: directSplitSession, authorizationDeclined: stopAsked) {
+                    self.runToken != token || Task.isCancelled
+                }
+            }
             let current = runToken == token
             finishTaskSaves(completed: completed, stopped: stopAsked || countedScrollReplyQuestion != nil, token: token)
             if current { finishPlan(stopped: stopAsked) }
@@ -923,7 +985,7 @@ final class ChatModel {
                 app.chatReleasesRun()
                 app.clearTaskScreenshots(localTask: localTask)
             }
-            logEnd("direct", outcome: nil, session: prepared.runSession, text: prepared.text, stopped: !current)
+            logEnd(directEngine, outcome: nil, session: prepared.runSession, text: prepared.text, stopped: !current)
             if current { running = false; awaitingModel = false }
         case .pi(let piModel):
             let timing = ChatStepTiming(session: prepared.runSession, task: prepared.you.id)
@@ -955,7 +1017,7 @@ final class ChatModel {
                 }
             }
             let splitSession = splitViewSession
-            let captureTaskID = await began("pi", prepared.provider, prepared.model, task: prepared.text,
+            let captureTaskID = await began("pi", prepared.provider.rawValue, prepared.model, task: prepared.text,
                         countedScroll: prepared.countedScroll, isRetry: prepared.isRetry, splitViewSession: splitSession)
             defer { app.chatCaptureTaskEnded(captureTaskID) }
             guard runToken == token, !Task.isCancelled else { app.finishTask(switching: false, localTask: localTask); return }
@@ -1221,7 +1283,7 @@ final class ChatModel {
 
     private var captureTaskID = UUID()
 
-    private func began(_ engine: String, _ provider: ModelProvider, _ model: String, task: String,
+    private func began(_ engine: String, _ provider: String, _ model: String, task: String,
                        countedScroll: MessageScroll?, isRetry: Bool, splitViewSession: String? = nil) async -> UUID {
         let taskID = UUID()
         captureTaskID = taskID
@@ -1242,7 +1304,7 @@ final class ChatModel {
         await app.chatTaskBegan(splitViewSession: splitViewSession)
         // find_app and the task's icons see the phone's current apps.
         InstalledApps.shared.refreshSoon()
-        AppLog.shared.add("chat", "task started: \(engine), \(provider.rawValue)/\(model)")
+        AppLog.shared.add("chat", "task started: \(engine), \(provider)/\(model)")
         return taskID
     }
 
@@ -1356,7 +1418,13 @@ final class ChatModel {
                                 seconds: Date().timeIntervalSince(taskStart))
         Self.afterTask?(record)
         if !isSample {
-            ChatDebugLog.add(ChatDebugLog.entry(model: "\(engine), \(ModelKeys.selectedProvider.rawValue)/\(ModelKeys.selectedModel)",
+            let selectedModel: String
+            switch ModelPicks.current(.chat) {
+            case .local(let model): selectedModel = "local/\(model.id)"
+            case .account(let provider, let model): selectedModel = "\(provider.rawValue)/\(model)"
+            default: selectedModel = "\(ModelKeys.selectedProvider.rawValue)/\(ModelKeys.selectedModel)"
+            }
+            ChatDebugLog.add(ChatDebugLog.entry(model: "\(engine), \(selectedModel)",
                                                 named: AppIconStore.bundleIDs(namedIn: record.task), calls: record.calls,
                                                 finished: taskResult?.success, seconds: record.seconds))
         }
@@ -1543,12 +1611,13 @@ final class ChatModel {
         loop?.observeApp(bundleID)
     }
 
-    private func run(_ client: ModelClient, instructions: String, delivered youID: UUID, token: Int) async -> Bool {
+    private func run(_ client: ModelClient, instructions: String, delivered youID: UUID, token: Int,
+                     inSplitView: Bool = false) async -> Bool {
         // Stop has moved the token on (and said Stopped): this task writes nothing more.
         var stopped: Bool { runToken != token || Task.isCancelled }
         for _ in 0..<Self.maxTurns {
             let turn: ModelTurn
-            let declared = Harness.toolSpecs(inSplitView: false,
+            let declared = Harness.toolSpecs(inSplitView: inSplitView,
                                              includeScreenHistory: HistoryCapture.agentQueryAllowed,
                                              includeMemoryAttribution: !SkillStore.shared.notes.isEmpty,
                                              includeCountedScroll: messageScroll != nil,

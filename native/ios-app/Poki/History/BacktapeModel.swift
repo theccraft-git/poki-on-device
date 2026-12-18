@@ -8,10 +8,10 @@ import Tokenizers
 #endif
 
 /// The model the owner downloads to this iPhone (the owner, 2026-11-15 and 2026-11-18). It can be the
-/// decision model of skills and paths, and it writes Screen History's notes on an iPhone without
-/// Apple Intelligence. It can be downloaded whether or not the iPhone has Apple Intelligence. The
-/// weights come from Hugging Face at one pinned revision, are kept in the app's own folder, and run
-/// on the phone with MLX. Nothing it is given leaves the phone.
+/// decision model of skills and paths, writes Screen History's notes, and runs Chat on-device. It can
+/// be downloaded whether or not the iPhone has Apple Intelligence. The weights come from Hugging Face
+/// at one pinned revision, are kept in the app's own folder, and run on the phone with MLX. Nothing it
+/// is given leaves the phone.
 @MainActor
 @Observable
 final class BacktapeModel {
@@ -72,7 +72,6 @@ final class BacktapeModel {
             UserDefaults.standard.set(choice.id, forKey: "history.summaryModel")
             dropJob()
             // Answers asked of the model before are no longer wanted: they are dropped, not returned.
-            epoch += 1
             release()
             try? FileManager.default.removeItem(at: Self.base)
             state = .missing
@@ -108,7 +107,13 @@ final class BacktapeModel {
     /// goes on after them.
     private(set) var kept: Int64 = 0
     private var job: Task<Void, Never>?
-    private var last: Task<String?, Never>?
+    private enum InferenceOutput {
+        case text(String?)
+        case chat(ModelTurn?, String?)
+    }
+
+    private var last: Task<InferenceOutput, Never>?
+    private var cancelActiveInference: (() -> Void)?
     /// Counts every switch and removal of the model. An answer asked under an earlier count is stale
     /// and is dropped.
     private var epoch = 0
@@ -226,7 +231,6 @@ final class BacktapeModel {
     func remove() {
         dropJob()
         // What is being written with the removed model is dropped, not returned.
-        epoch += 1
         release()
         try? FileManager.default.removeItem(at: Self.base)
         state = .missing
@@ -283,8 +287,11 @@ final class BacktapeModel {
 
     // MARK: Writing
 
-    /// Frees the weights. They load again with the next note.
+    /// Invalidates pending work and drops weights and KV state after memory pressure.
     func release() {
+        epoch += 1
+        cancelActiveInference?()
+        cancelActiveInference = nil
         #if canImport(MLXLLM)
         loaded = nil
         #endif
@@ -297,15 +304,17 @@ final class BacktapeModel {
     func respond(to text: String, instructions: String, maxTokens: Int = 240, temperature: Float = 0.3) async -> String? {
         let previous = last
         let asked = epoch
-        let task = Task<String?, Never> { [weak self] in
+        let task = Task<InferenceOutput, Never> { [weak self] in
             _ = await previous?.value
-            guard !Task.isCancelled, let self, self.epoch == asked else { return nil }
+            guard !Task.isCancelled, let self, self.epoch == asked else { return .text(nil) }
             let answer = await self.run(text, instructions: instructions, maxTokens: maxTokens, temperature: temperature)
-            guard !Task.isCancelled, self.epoch == asked else { return nil }
-            return answer
+            guard !Task.isCancelled, self.epoch == asked else { return .text(nil) }
+            return .text(answer)
         }
         last = task
-        return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        guard case .text(let answer) = result else { return nil }
+        return answer
     }
 
     private func run(_ text: String, instructions: String, maxTokens: Int, temperature: Float) async -> String? {
@@ -329,7 +338,7 @@ final class BacktapeModel {
                 let session = ChatSession(
                     model,
                     instructions: instructions,
-                    generateParameters: GenerateParameters(maxTokens: maxTokens, temperature: temperature),
+                    generateParameters: GenerateParameters(maxTokens: min(512, max(1, maxTokens)), temperature: temperature),
                     additionalContext: ["enable_thinking": false]
                 )
                 var words = ""
@@ -340,6 +349,8 @@ final class BacktapeModel {
                 try Task.checkCancellation()
                 return words
             }
+            cancelActiveInference = { generation.cancel() }
+            defer { cancelActiveInference = nil }
             let answer = try await withTaskCancellationHandler { try await generation.value } onCancel: { generation.cancel() }
             // Qwen3 can still open with its thinking block.
             if let end = answer.range(of: "</think>") { return String(answer[end.upperBound...]) }
@@ -354,6 +365,137 @@ final class BacktapeModel {
         return nil
         #endif
     }
+
+    /// Runs one Qwen chat turn with the model's native chat template and structured tool calls.
+    func completeChat(messages: [OnDeviceChatMessage], instructions: String, tools: [ToolSpec],
+                      maxTokens: Int = 512) async throws -> ModelTurn {
+        let previous = last
+        let asked = epoch
+        let task = Task<InferenceOutput, Never> { [weak self] in
+            _ = await previous?.value
+            guard !Task.isCancelled, let self, self.epoch == asked else { return .chat(nil, nil) }
+            let (turn, failure) = await self.runChat(
+                messages: messages,
+                instructions: instructions,
+                tools: tools,
+                maxTokens: min(512, max(1, maxTokens))
+            )
+            guard !Task.isCancelled, self.epoch == asked else { return .chat(nil, nil) }
+            return .chat(turn, failure)
+        }
+        last = task
+        let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        guard case .chat(let turn, let failure) = result else {
+            throw ModelFailure(errorDescription: AppLocalization.text(LocalizedStringResource("The on-device model could not finish this reply.")))
+        }
+        guard let turn else {
+            throw ModelFailure(errorDescription: failure ?? AppLocalization.text(LocalizedStringResource("The on-device model was stopped. Try again.")))
+        }
+        return turn
+    }
+
+    private func runChat(messages: [OnDeviceChatMessage], instructions: String, tools: [ToolSpec],
+                         maxTokens: Int) async -> (ModelTurn?, String?) {
+        #if canImport(MLXLLM)
+        guard ready, Self.supported else {
+            return (nil, AppLocalization.text(LocalizedStringResource("Download a supported local model under Settings › Models before using on-device Chat.")))
+        }
+        let revision = choice.revision, asked = epoch
+        do {
+            let model: ModelContainer
+            if let loaded, loaded.revision == revision {
+                model = loaded.container
+            } else {
+                loaded = nil
+                model = try await LLMModelFactory.shared.loadContainer(from: folder, using: BacktapeTokenizerLoader())
+                guard epoch == asked, choice.revision == revision, ready else { return (nil, nil) }
+                loaded = (revision, model)
+            }
+
+            let pendingStart = messages.lastIndex(where: { $0.role == .assistant }).map { $0 + 1 } ?? 0
+            let transcript = try messages.map(Self.mlxMessage)
+            let session = ChatSession(
+                model,
+                instructions: instructions,
+                history: Array(transcript[..<pendingStart]),
+                generateParameters: GenerateParameters(maxTokens: maxTokens, temperature: 0.3),
+                additionalContext: ["enable_thinking": false],
+                tools: try Self.mlxTools(tools)
+            )
+            let pending = Array(transcript[pendingStart...])
+            let generation = Task.detached(priority: .utility) { () throws -> ModelTurn in
+                var text = ""
+                var calls: [ToolCall] = []
+                for try await item in session.streamDetails(to: pending) {
+                    try Task.checkCancellation()
+                    if let chunk = item.chunk { text += chunk }
+                    if let call = item.toolCall {
+                        let data = try JSONEncoder().encode(call.function.arguments)
+                        calls.append(ToolCall(
+                            id: call.id ?? UUID().uuidString,
+                            name: call.function.name,
+                            arguments: String(decoding: data, as: UTF8.self)
+                        ))
+                    }
+                }
+                if let end = text.range(of: "</think>") { text = String(text[end.upperBound...]) }
+                let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !calls.isEmpty || !clean.isEmpty else {
+                    throw ModelFailure(errorDescription: AppLocalization.text(LocalizedStringResource("The on-device model returned no reply. Try a shorter request.")))
+                }
+                return ModelTurn(texts: clean.isEmpty ? [] : [clean], calls: calls, ending: calls.isEmpty ? .done : .tools)
+            }
+            cancelActiveInference = { generation.cancel() }
+            defer { cancelActiveInference = nil }
+            let turn = try await withTaskCancellationHandler { try await generation.value } onCancel: { generation.cancel() }
+            guard epoch == asked, choice.revision == revision else { return (nil, nil) }
+            return (turn, nil)
+        } catch is CancellationError {
+            return (nil, nil)
+        } catch {
+            AppLog.shared.add("chat", "on-device model failed: \(error.localizedDescription)")
+            return (nil, error.localizedDescription)
+        }
+        #else
+        return (nil, AppLocalization.text(LocalizedStringResource("Downloaded local models are unavailable in this build.")))
+        #endif
+    }
+
+    #if canImport(MLXLLM)
+    private static func mlxMessage(_ message: OnDeviceChatMessage) throws -> MLXLMCommon.Chat.Message {
+        switch message.role {
+        case .user:
+            return .user(message.content)
+        case .tool:
+            return .tool(message.content, id: message.toolCallID, name: message.toolName)
+        case .assistant:
+            let calls = try message.toolCalls.map { call -> MLXLMCommon.ToolCall in
+                guard let data = call.arguments.data(using: .utf8) else {
+                    throw ModelFailure(errorDescription: AppLocalization.text(LocalizedStringResource("A local tool call had invalid arguments.")))
+                }
+                let arguments = try JSONDecoder().decode([String: MLXLMCommon.JSONValue].self, from: data)
+                return MLXLMCommon.ToolCall(
+                    function: .init(name: call.name, arguments: arguments),
+                    id: call.id
+                )
+            }
+            return .assistant(message.content, toolCalls: calls.isEmpty ? nil : calls)
+        }
+    }
+
+    private static func mlxTools(_ tools: [ToolSpec]) throws -> [MLXLMCommon.ToolSpec] {
+        try tools.map { tool in
+            let data = try JSONSerialization.data(withJSONObject: tool.schema)
+            let parameters = try JSONDecoder().decode([String: MLXLMCommon.JSONValue].self, from: data)
+            let function: [String: any Sendable] = [
+                "name": tool.name,
+                "description": tool.description,
+                "parameters": parameters.mapValues { $0 as any Sendable },
+            ]
+            return ["type": "function", "function": function]
+        }
+    }
+    #endif
 }
 
 /// Counts the bytes of the download in flight. The session hands over the task as it starts, and

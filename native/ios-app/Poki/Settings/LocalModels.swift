@@ -4,8 +4,8 @@ import UIKit
 
 /// Settings › Models › Local: the provider that is always there. It holds the models on this iPhone,
 /// Apple Intelligence where the iPhone has it and the models that can be downloaded, and what they
-/// are used for. Local models can only decide and write Senses' notes. Nothing they are asked leaves
-/// the phone.
+/// are used for. Local models can chat, decide and write Senses' notes. Nothing they are asked
+/// leaves the phone.
 struct LocalProviderDetail: View {
     @State private var version = ModelKeys.saved
     let model = BacktapeModel.shared
@@ -68,7 +68,7 @@ struct LocalProviderDetail: View {
                 .settingsHeader()
             } footer: {
                 Group {
-                    Text("Local models can be used for decisions and for Senses, which reads the screen and checks privacy on this iPhone.")
+                    Text("Local models can be used for Chat, decisions and for Senses, which reads the screen and checks privacy on this iPhone.")
                 }
                 .settingsFooter()
             }
@@ -150,11 +150,11 @@ struct LocalRecommendation: View {
     private var message: LocalizedStringKey {
         switch AppleIntelligence.status {
         case .turnedOff:
-            "Apple Intelligence is turned off on this iPhone. Turn it on in Settings, or download a model to make decisions and write Senses’ notes on the phone."
+            "Apple Intelligence is turned off on this iPhone. Turn it on in Settings, or download a model for on-device Chat, decisions and Senses."
         case .notReady:
-            "Apple Intelligence is still getting ready on this iPhone. Until then, a downloaded model can make decisions and write Senses’ notes on the phone."
+            "Apple Intelligence is still getting ready on this iPhone. Until then, a downloaded model can run Chat, decisions and Senses on the phone."
         case .available, .unsupported:
-            "This iPhone has no Apple Intelligence. Download a model to make decisions and write Senses’ notes on the phone. It is used for decisions once it is downloaded."
+            "This iPhone has no Apple Intelligence. Download a model to run Chat, decisions and Senses on the phone."
         }
     }
 }
@@ -247,7 +247,7 @@ struct DownloadedModelDetail: View {
             }
         }
         if stoppedPart { return "The download was stopped before it finished. The files already downloaded are kept." }
-        if ready { return "This model is on this iPhone and runs here. Choose it under Decisions or Senses on the Models page." }
+        if ready { return "This model is on this iPhone and runs here. Choose it under Chat, Decisions or Senses on the Models page." }
         return "Only one downloaded model is kept, and downloading this one removes the one before. Screen History uses it for its notes where the iPhone has no Apple Intelligence."
     }
 }
@@ -279,10 +279,10 @@ struct AppleIntelligenceDetail: View {
             } footer: {
                 Group {
                     switch AppleIntelligence.status {
-                    case .available: Text("Choose it under Decisions or Senses on the Models page.")
+                    case .available: Text("Choose it under Chat, Decisions or Senses on the Models page.")
                     case .turnedOff: Text("Turn on Apple Intelligence in the Settings app to use it here.")
                     case .notReady: Text("Apple Intelligence is downloading its model. It can be chosen once it is ready.")
-                    case .unsupported: Text("This iPhone has no Apple Intelligence. A downloaded model can make decisions and write Senses’ notes instead.")
+                    case .unsupported: Text("This iPhone has no Apple Intelligence. A downloaded model can run Chat, decisions and Senses instead.")
                     }
                 }
                 .settingsFooter()
