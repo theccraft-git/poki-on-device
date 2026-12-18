@@ -917,8 +917,8 @@ final class ChatModel {
                 client = provider == .openai ? OpenAIClient(key: key, model: model) : AnthropicClient(key: key, model: model)
             }
             guard let client else { return nil }
-            return PreparedSend(text: text, you: you, message: message, runSession: runSession, provider: provider, model: model,
-                                providerName: provider.name,
+            return PreparedSend(text: text, you: you, message: message, runSession: runSession, provider: provider,
+                                providerName: provider.name, model: model,
                                 continuation: continuation, countedScroll: countedScroll, isRetry: again,
                                 inSplitView: inSplitView, asking: taskAsks, images: images, namedApps: namedApps,
                                 engine: .direct(client, instructions, context.notes))
@@ -927,8 +927,8 @@ final class ChatModel {
             add(.note(.problem(AppLocalization.text(LocalizedStringResource("pi has no model \(model) for \(provider.name).")))))
             return nil
         }
-        return PreparedSend(text: text, you: you, message: message, runSession: runSession, provider: provider, model: model,
-                            providerName: provider.name,
+        return PreparedSend(text: text, you: you, message: message, runSession: runSession, provider: provider,
+                            providerName: provider.name, model: model,
                             continuation: continuation, countedScroll: countedScroll, isRetry: again,
                             inSplitView: inSplitView, asking: taskAsks, images: images, namedApps: namedApps,
                             engine: .pi(piModel), quickRequest: quickRequest)
