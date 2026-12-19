@@ -187,6 +187,8 @@ targets:
       - package: PokiCore
       - package: PiSwift
         product: PiSwiftAI
+      - package: MLXSwiftLM
+        product: MLXLMCommon
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(POKI_BUNDLE_ID).tests

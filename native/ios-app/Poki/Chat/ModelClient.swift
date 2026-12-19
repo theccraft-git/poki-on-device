@@ -83,6 +83,10 @@ struct OnDeviceChatContext: Equatable {
         }
         return Self(instructions: instructions, messages: selected)
     }
+
+    static func forApple(_ messages: [OnDeviceChatMessage], instructions: String) -> Self {
+        pruned(messages, instructions: instructions, assistantTurns: 1, maxToolResultCharacters: 1200)
+    }
 }
 
 @MainActor
@@ -194,11 +198,7 @@ final class AppleIntelligenceChatClient: ModelClient {
         If a tool is needed, return only JSON: {"tool_calls":[{"name":"tool_name","arguments":{}}]}.
         Otherwise return only JSON: {"text":"your reply"}. Use only declared tools and include valid arguments.
         """
-        let context = OnDeviceChatContext.pruned(
-            history,
-            instructions: "\(instructions)\n\n\(toolInstructions)",
-            maxToolResultCharacters: 1200
-        )
+        let context = OnDeviceChatContext.forApple(history, instructions: "\(instructions)\n\n\(toolInstructions)")
         history = context.messages
         let transcript = context.messages.map { message in
             let calls = message.toolCalls.map { "\($0.name)(\($0.arguments))" }.joined(separator: "\n")

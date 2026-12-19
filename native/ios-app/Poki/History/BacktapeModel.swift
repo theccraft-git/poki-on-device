@@ -490,9 +490,21 @@ final class BacktapeModel {
             let function: [String: any Sendable] = [
                 "name": tool.name,
                 "description": tool.description,
-                "parameters": parameters.mapValues { $0 as any Sendable },
+                "parameters": parameters.mapValues(Self.jinjaValue),
             ]
             return ["type": "function", "function": function]
+        }
+    }
+
+    static func jinjaValue(_ value: MLXLMCommon.JSONValue) -> any Sendable {
+        switch value {
+        case .string(let value): value
+        case .int(let value): value
+        case .double(let value): value
+        case .bool(let value): value
+        case .array(let values): values.map(Self.jinjaValue)
+        case .object(let values): values.mapValues(Self.jinjaValue)
+        case .null: Optional<String>.none
         }
     }
     #endif

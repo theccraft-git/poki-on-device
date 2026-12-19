@@ -2,6 +2,7 @@
 import XCTest
 import SwiftUI
 import UIKit
+import MLXLMCommon
 
 /// The Models page's pickers and the providers' tick lists.
 @MainActor
@@ -143,6 +144,44 @@ final class ModelUsesTests: XCTestCase {
         let largeResult = try XCTUnwrap(context.messages.first { $0.toolCallID == "one" })
         XCTAssertLessThanOrEqual(largeResult.content.count, 2400)
         XCTAssertTrue(largeResult.content.contains("Older screen details omitted"))
+    }
+
+    func testAppleChatContextKeepsOnlyTheLatestToolTurn() {
+        let history = [
+            OnDeviceChatMessage(role: .user, content: "Current task"),
+            OnDeviceChatMessage(role: .assistant, content: "", toolCalls: [ToolCall(id: "old", name: "look", arguments: "{}")]),
+            OnDeviceChatMessage(role: .tool, content: "Old screen", toolCallID: "old", toolName: "look"),
+            OnDeviceChatMessage(role: .assistant, content: "", toolCalls: [ToolCall(id: "latest", name: "look", arguments: "{}")]),
+            OnDeviceChatMessage(role: .tool, content: "Latest screen", toolCallID: "latest", toolName: "look"),
+        ]
+
+        let context = OnDeviceChatContext.forApple(history, instructions: "Keep these system instructions.")
+
+        XCTAssertEqual(context.instructions, "Keep these system instructions.")
+        XCTAssertEqual(context.messages.filter { $0.role == .user }.map(\.content), ["Current task"])
+        XCTAssertEqual(context.messages.filter { $0.role == .assistant }.flatMap { $0.toolCalls.map(\.id) }, ["latest"])
+        XCTAssertEqual(context.messages.filter { $0.role == .tool }.map(\.content), ["Latest screen"])
+    }
+
+    func testMLXToolSchemaValuesAreConvertedForJinja() throws {
+        let converted = BacktapeModel.jinjaValue(.object([
+            "type": .string("object"),
+            "properties": .object(["query": .object(["type": .string("string")])]),
+            "required": .array([.string("query")]),
+            "enabled": .bool(true),
+        ]))
+
+        let data = try JSONSerialization.data(withJSONObject: converted)
+        let schema = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(schema["type"] as? String, "object")
+        XCTAssertEqual((schema["properties"] as? [String: [String: String]])?["query"]?["type"], "string")
+        XCTAssertEqual(schema["required"] as? [String], ["query"])
+        XCTAssertEqual(schema["enabled"] as? Bool, true)
+
+        let nullValue = BacktapeModel.jinjaValue(.null)
+        let nullMirror = Mirror(reflecting: nullValue)
+        XCTAssertEqual(nullMirror.displayStyle, .optional)
+        XCTAssertTrue(nullMirror.children.isEmpty)
     }
 
     /// Native Settings row with a persisted selection from before custom decisions were retired.
